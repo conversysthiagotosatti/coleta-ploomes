@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="300">
+  <title>Ploomes — Propostas a vencer (histórico clientes)</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --border: #2d3a4f;
+      --text: #e7ecf3;
+      --muted: #8b9cb3;
+      --accent: #3d8bfd;
+      --ok: #3ecf8e;
+      --warn: #f5a623;
+      --err: #f56565;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    header {
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #151d2a 0%, var(--bg) 100%);
+    }
+    header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+    header p { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.875rem; }
+    main { padding: 1.25rem 1.5rem 3rem; max-width: 1280px; margin: 0 auto; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+      margin-bottom: 1rem;
+    }
+    .card h2 {
+      margin: 0 0 0.75rem;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+    }
+    .toolbar span { color: var(--muted); font-size: 0.85rem; }
+    #lastFetch { color: var(--accent); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.55rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    tr:hover td { background: rgba(255,255,255,0.02); }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; word-break: break-all; }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 0.55rem 1rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+    }
+    button:hover { opacity: 0.92; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    input[type="password"] {
+      padding: 0.5rem 0.65rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0d1218;
+      color: var(--text);
+      font-size: 0.9rem;
+      min-width: 220px;
+    }
+    .err { color: var(--err); }
+    .ok { color: var(--ok); }
+    .subhead { font-size: 0.9rem; color: var(--muted); margin: 0.5rem 0 0.75rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Propostas Ploomes a vencer</h1>
+    <p>Dados do PostgreSQL <span class="mono">historico_clientes</span> — parâmetros <span class="mono">CONTRATO_TERMINO_AVISO_DIAS</span> e <span class="mono">CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS</span>. Atualização automática a cada 5 minutos.</p>
+  </header>
+  <main>
+    <div class="card">
+      <div class="toolbar">
+        <h2 style="margin:0;">Resumo</h2>
+        <span>Última leitura: <strong id="lastFetch">—</strong> · Próximo refresh da página: 5 min</span>
+      </div>
+      <p id="globalStatus" class="hint" style="margin-top:0;">Carregando…</p>
+      <div class="toolbar" style="margin-top:0.75rem;">
+        <label class="mono" style="color:var(--muted);font-size:0.8rem;">X-API-Key (para disparar notificações){% if sync_api_key_configured %} obrigatório{% endif %}</label>
+        <input type="password" id="apiKey" placeholder="Chave" autocomplete="off">
+        <button type="button" id="btnRun">Enviar e-mails / Telegram agora</button>
+      </div>
+      <p id="runResult" class="hint mono"></p>
+    </div>
+    <div id="blocks"></div>
+  </main>
+  <script>
+    var DASH_ORIGIN = "{{ dashboard_origin|escapejs }}";
+    if (!DASH_ORIGIN) DASH_ORIGIN = window.location.origin;
+    function apiUrl(path) {
+      if (!path.startsWith("/")) path = "/" + path;
+      return DASH_ORIGIN + path;
+    }
+    function escapeHtml(s) {
+      if (!s) return '';
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+    function fmtLocal(iso) {
+      if (!iso) return '—';
+      try { return new Date(iso).toLocaleString('pt-BR'); } catch (_) { return iso; }
+    }
+    function render(data) {
+      var st = document.getElementById('globalStatus');
+      var blocks = document.getElementById('blocks');
+      if (!data.ok) {
+        st.innerHTML = '<span class="err">' + escapeHtml(data.error || 'Erro') + '</span>';
+        blocks.innerHTML = '';
+        return;
+      }
+      st.innerHTML = '<span class="ok">PostgreSQL OK</span> · gerado em <span class="mono">' + escapeHtml(data.generated_at || '') + '</span>';
+      var html = '';
+      (data.clientes || []).forEach(function (c) {
+        var props = c.propostas || [];
+        var dest = c.destinatarios_resolvidos || [];
+        var paramAviso = (c.parametros && c.parametros.CONTRATO_TERMINO_AVISO_DIAS != null)
+          ? String(c.parametros.CONTRATO_TERMINO_AVISO_DIAS) : '(padrão 30)';
+        var paramEmails = (c.parametros && c.parametros.CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS && c.parametros.CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS.length)
+          ? c.parametros.CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS.join(', ') : '—';
+        html += '<div class="card"><h2>Cliente ID ' + escapeHtml(String(c.cliente_id)) + '</h2>';
+        html += '<p class="subhead">Aviso (dias): <span class="mono">' + escapeHtml(String(c.aviso_dias_efetivo)) + '</span> · parâmetro: <span class="mono">' + escapeHtml(paramAviso) + '</span><br>';
+        html += 'E-mails no parâmetro: <span class="mono">' + escapeHtml(paramEmails) + '</span></p>';
+        html += '<p class="hint">Destinatários (usuários do histórico com mesmo e-mail e vínculo ativo ao cliente): ';
+        if (!dest.length) html += '<span class="err">nenhum</span>';
+        else {
+          html += dest.map(function (u) {
+            return '<span class="mono">' + escapeHtml(u.email) + '</span>' + (u.telegram_configurado ? ' (Telegram)' : '');
+          }).join(', ');
+        }
+        html += '</p>';
+        if (!props.length) {
+          html += '<p class="hint">Nenhuma proposta com vencimento na janela (negócio espelhado em <span class="mono">ploomes_ploomesdeal</span>).</p></div>';
+          return;
+        }
+        html += '<div style="overflow-x:auto;"><table><thead><tr>';
+        html += '<th>Proposta</th><th>Negócio</th><th>Título</th><th>Vencimento</th><th>Valor</th></tr></thead><tbody>';
+        props.forEach(function (p) {
+          html += '<tr><td class="mono">#' + escapeHtml(String(p.numero != null ? p.numero : p.quote_ploomes_id)) + ' (id ' + escapeHtml(String(p.quote_ploomes_id)) + ')</td>';
+          html += '<td>' + escapeHtml(p.negocio || '—') + '</td>';
+          html += '<td>' + escapeHtml(p.titulo || '—') + '</td>';
+          html += '<td class="mono">' + escapeHtml(fmtLocal(p.vencimento)) + '</td>';
+          html += '<td class="mono">' + escapeHtml(p.valor || '—') + '</td></tr>';
+        });
+        html += '</tbody></table></div></div>';
+      });
+      blocks.innerHTML = html || '<div class="card"><p class="hint">Nenhum cliente com negócios espelhados.</p></div>';
+    }
+    async function loadSnapshot() {
+      var el = document.getElementById('lastFetch');
+      try {
+        var res = await fetch(apiUrl('/api/contrato-vencimento/snapshot/'));
+        var data = await res.json();
+        render(data);
+        el.textContent = new Date().toLocaleTimeString('pt-BR');
+      } catch (e) {
+        el.textContent = 'erro';
+        document.getElementById('globalStatus').innerHTML = '<span class="err">' + escapeHtml(String(e)) + '</span>';
+      }
+    }
+    document.getElementById('btnRun').addEventListener('click', async function () {
+      var out = document.getElementById('runResult');
+      var key = document.getElementById('apiKey').value.trim();
+      out.textContent = 'Enviando…';
+      try {
+        var headers = { 'Content-Type': 'application/json' };
+        if (key) headers['X-API-Key'] = key;
+        var res = await fetch(apiUrl('/api/contrato-vencimento/run/'), { method: 'POST', headers, body: '{}' });
+        var data = await res.json();
+        out.textContent = JSON.stringify(data.notification_stats || data, null, 2);
+        render(data);
+      } catch (e) {
+        out.textContent = String(e);
+      }
+    });
+    loadSnapshot();
+    setInterval(loadSnapshot, 300000);
+  </script>
+</body>
+</html>

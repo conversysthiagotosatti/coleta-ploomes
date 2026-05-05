@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ploomes — Acompanhamento da integração</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --border: #2d3a4f;
+      --text: #e7ecf3;
+      --muted: #8b9cb3;
+      --accent: #3d8bfd;
+      --ok: #3ecf8e;
+      --warn: #f5a623;
+      --err: #f56565;
+      --run: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    header {
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #151d2a 0%, var(--bg) 100%);
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+    header p {
+      margin: 0.35rem 0 0;
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+    main {
+      padding: 1.25rem 1.5rem 3rem;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .grid {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      margin-bottom: 1.5rem;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+    }
+    .card h2 {
+      margin: 0 0 0.75rem;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 0.35rem;
+    }
+    input[type="text"], input[type="password"], input[type="number"] {
+      width: 100%;
+      padding: 0.5rem 0.65rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0d1218;
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+    }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 0.55rem 1rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    button:hover { opacity: 0.92; }
+    button:active { transform: scale(0.98); }
+    button.secondary { background: #334155; }
+    button.danger { background: #c53030; }
+    .status-line {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 0.5rem;
+    }
+    .status-line strong { color: var(--text); }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .badge.success { background: rgba(62, 207, 142, 0.2); color: var(--ok); }
+    .badge.failed { background: rgba(245, 101, 101, 0.2); color: var(--err); }
+    .badge.running { background: rgba(167, 139, 250, 0.25); color: var(--run); }
+    .badge.pending { background: rgba(245, 166, 35, 0.2); color: var(--warn); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.55rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    tr:hover td { background: rgba(255,255,255,0.02); }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; word-break: break-all; }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+    }
+    .toolbar span { color: var(--muted); font-size: 0.85rem; }
+    #lastFetch { color: var(--accent); }
+    pre.raw {
+      margin: 0.35rem 0 0;
+      padding: 0.5rem;
+      background: #0d1218;
+      border-radius: 6px;
+      max-height: 120px;
+      overflow: auto;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    pre.raw.tall { max-height: 220px; }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }
+    button.accent-green { background: #2f855a; }
+    button.accent-conversys { background: #2c5282; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Acompanhamento — Integração Ploomes</h1>
+    <p>Sincronizações registradas no serviço e disparo manual das rotas <span class="mono">/api/sync/*</span></p>
+  </header>
+  <main>
+    <div class="grid">
+      <div class="card">
+        <h2>Parâmetros</h2>
+        <label for="tenant">Tenant (X-Tenant-Slug)</label>
+        <input type="text" id="tenant" value="{{ default_tenant_slug }}" autocomplete="off">
+
+        <label for="apiKey" style="margin-top:0.75rem;">X-API-Key {% if sync_api_key_configured %}(obrigatório){% else %}(opcional){% endif %}</label>
+        <input type="password" id="apiKey" placeholder="{% if sync_api_key_configured %}Chave configurada no servidor{% else %}Deixe vazio em dev{% endif %}" autocomplete="off">
+
+        <label for="filter" style="margin-top:0.75rem;">Filtro OData opcional ($filter)</label>
+        <input type="text" id="filter" placeholder="ex.: LastUpdateDate gt 2024-01-01T00:00:00Z" autocomplete="off">
+
+        <div class="actions">
+          <button type="button" id="btnDeals">Sync deals</button>
+          <button type="button" id="btnContacts">Sync contacts</button>
+          <button type="button" class="secondary" id="btnFull">Sync completo</button>
+          <button type="button" class="secondary" id="btnRefresh">Atualizar tabela</button>
+        </div>
+        <p class="hint">O painel envia POST com CSRF. Idempotency-Key é gerada automaticamente por ação.</p>
+      </div>
+      <div class="card">
+        <h2>Última resposta</h2>
+        <div id="responseStatus" class="status-line">Nenhuma chamada ainda.</div>
+        <pre class="raw" id="responseBody">{}</pre>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:1rem;">
+      <div class="toolbar">
+        <h2 style="margin:0;">Integrações em andamento</h2>
+        <span>Atualização: <strong id="activeIntegrationsFetch">—</strong></span>
+      </div>
+      <p class="hint" style="margin-top:0;">
+        Primeira integração (Ploomes → Conversys) em <span class="mono">queued</span>/<span class="mono">running</span>
+        e syncs locais com status <span class="mono">running</span>. Atualiza automaticamente a cada 3 segundos.
+      </p>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Tipo</th>
+              <th>Tenant</th>
+              <th>Estado</th>
+              <th>Escopo / recurso</th>
+              <th>Progresso</th>
+              <th>Mensagem</th>
+            </tr>
+          </thead>
+          <tbody id="activeIntegrationsBody">
+            <tr><td colspan="6" style="color:var(--muted);">Carregando…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:1rem;">
+      <h2>Primeira integração (Ploomes → Conversys)</h2>
+      <p class="hint">
+        Opção <strong>completa</strong>: deals, depois <span class="mono">/Quotes</span>, depois <span class="mono">/Quotes@Products</span>,
+        50 por página (<span class="mono">CreateDate asc, Id asc</span>). Use os blocos abaixo para rodar <strong>só propostas</strong>
+        ou <strong>só produtos de proposta</strong>, com ou sem gravar no Postgres do Conversys.
+        Com <span class="mono">CONVERSYS_POSTGRES_DB</span> a gravação vai para
+        <span class="mono">ploomes_ploomesdeal</span>, <span class="mono">ploomes_ploomesquote</span> e
+        <span class="mono">ploomes_ploomesquoteproduct</span>. Ingestão HTTP cobre apenas deals.
+        Botões <strong>Gravar …</strong> exigem configuração válida e <span class="mono">cliente_id</span>;
+        para quotes/produtos é obrigatório PostgreSQL.
+        <strong>Abra o painel pela mesma URL do <span class="mono">runserver</span></strong>;
+        se aparecer “Failed to fetch”, o backend não está acessível nessa origem.
+      </p>
+      <label for="conversysClienteId">ID do cliente no Conversys (<span class="mono">cliente_id</span> no Postgres; opcional se existir <span class="mono">CONVERSYS_DEALS_CLIENTE_ID</span> no .env)</label>
+      <input type="number" id="conversysClienteId" placeholder="ex.: 12" min="1" step="1" autocomplete="off">
+      <p class="hint" style="margin-top:0.75rem;margin-bottom:0.35rem;"><strong>Carga completa</strong> (deals + quotes + produtos)</p>
+      <div class="actions">
+        <button type="button" class="accent-green" id="btnPrimeiraIntegracao">Integração completa</button>
+        <button type="button" class="accent-conversys" id="btnGravarConversys">Gravar completo no Conversys</button>
+      </div>
+      <p class="hint" style="margin-top:0.85rem;margin-bottom:0.35rem;"><strong>Só propostas</strong> (<span class="mono">scope=quotes</span>)</p>
+      <div class="actions">
+        <button type="button" class="secondary" id="btnPrimeiraQuotes">Integrar só Quotes</button>
+        <button type="button" class="accent-conversys" id="btnGravarQuotes">Gravar só Quotes no Conversys</button>
+      </div>
+      <p class="hint" style="margin-top:0.85rem;margin-bottom:0.35rem;"><strong>Só produtos de proposta</strong> (<span class="mono">scope=quotes_products</span>)</p>
+      <div class="actions">
+        <button type="button" class="secondary" id="btnPrimeiraQuoteProducts">Integrar só Quotes@Products</button>
+        <button type="button" class="accent-conversys" id="btnGravarQuoteProducts">Gravar só Quotes@Products no Conversys</button>
+      </div>
+      <div style="margin-top:1rem;">
+        <div class="status-line">Estado: <span id="primeiraEstadoWrap"><strong id="primeiraEstado">—</strong></span></div>
+        <label style="margin-top:0.75rem;display:block;">Snapshot atual (API)</label>
+        <pre class="raw tall" id="primeiraJson">{}</pre>
+        <label style="margin-top:0.75rem;display:block;">Histórico de mensagens</label>
+        <pre class="raw tall" id="primeiraHistory" style="white-space:pre-wrap;"></pre>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <h2 style="margin:0;">Corridas de sync (banco local)</h2>
+        <span>Última atualização: <strong id="lastFetch">—</strong></span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Quando</th>
+              <th>Tenant</th>
+              <th>Recurso</th>
+              <th>Status</th>
+              <th>Idempotency</th>
+              <th>Detalhes</th>
+            </tr>
+          </thead>
+          <tbody id="runsBody">
+            <tr><td colspan="6" style="color:var(--muted);">Carregando…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    /** Origem exata do servidor que gerou a página (evita fetch relativo errado em previews / hosts mistos). */
+    var DASH_ORIGIN = "{{ dashboard_origin|escapejs }}";
+    if (!DASH_ORIGIN) DASH_ORIGIN = window.location.origin;
+    function apiUrl(path) {
+      if (!path.startsWith("/")) path = "/" + path;
+      return DASH_ORIGIN + path;
+    }
+
+    function getCookie(name) {
+      const m = document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)');
+      return m ? decodeURIComponent(m[2]) : '';
+    }
+
+    function badgeClass(status) {
+      if (status === 'success') return 'success';
+      if (status === 'failed') return 'failed';
+      if (status === 'running') return 'running';
+      return 'pending';
+    }
+
+    function primeiraBadgeClass(st) {
+      if (st === 'success') return 'success';
+      if (st === 'failed') return 'failed';
+      return 'running';
+    }
+
+    function apiHeaders(extra) {
+      const apiKey = document.getElementById('apiKey').value.trim();
+      const h = Object.assign({
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCookie('csrftoken'),
+      }, extra || {});
+      if (apiKey) h['X-API-Key'] = apiKey;
+      return h;
+    }
+
+    let primeiraPollTimer = null;
+    let lastPrimeiraMsg = '';
+
+    function startPollingPrimeira(runId) {
+      if (primeiraPollTimer) clearInterval(primeiraPollTimer);
+      const poll = async () => {
+        try {
+          const res = await fetch(
+            apiUrl('/api/integracao/primeira/status/?run_id=' + encodeURIComponent(runId)),
+            { credentials: 'same-origin', headers: apiHeaders({}) }
+          );
+          const text = await res.text();
+          let state;
+          try { state = JSON.parse(text); } catch (_) { state = { raw: text, parse_error: true }; }
+          document.getElementById('primeiraJson').textContent = JSON.stringify(state, null, 2);
+          const st = state.status || '?';
+          const badge = primeiraBadgeClass(st);
+          document.getElementById('primeiraEstadoWrap').innerHTML =
+            '<span class="badge ' + badge + '">' + escapeHtml(st) + '</span>';
+          const msg = state.message || '';
+          if (msg && msg !== lastPrimeiraMsg) {
+            lastPrimeiraMsg = msg;
+            const hist = document.getElementById('primeiraHistory');
+            const line = '[' + new Date().toLocaleTimeString('pt-BR') + '] ' + msg;
+            hist.textContent = hist.textContent ? hist.textContent + '\n' + line : line;
+            hist.scrollTop = hist.scrollHeight;
+          }
+          if (st === 'success' || st === 'failed') {
+            if (primeiraPollTimer) clearInterval(primeiraPollTimer);
+            primeiraPollTimer = null;
+            await refreshTable();
+            fetchActiveIntegrations();
+          }
+        } catch (e) {
+          document.getElementById('primeiraEstadoWrap').innerHTML =
+            '<strong style="color:var(--err);">' + escapeHtml(explainFetchError(e)) + '</strong>';
+        }
+      };
+      poll();
+      primeiraPollTimer = setInterval(poll, 1200);
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return '—';
+      try {
+        const d = new Date(iso);
+        return d.toLocaleString('pt-BR');
+      } catch { return iso; }
+    }
+
+    async function fetchRuns() {
+      const res = await fetch(apiUrl('/api/integration/runs/?limit=60'), { credentials: 'same-origin' });
+      if (!res.ok) throw new Error('Falha ao carregar corridas: ' + res.status);
+      return res.json();
+    }
+
+    function truncMsg(s, maxLen) {
+      if (!s) return '—';
+      const t = String(s);
+      if (t.length <= maxLen) return t;
+      return t.slice(0, maxLen) + '…';
+    }
+
+    function renderActiveIntegrations(data) {
+      const tbody = document.getElementById('activeIntegrationsBody');
+      const pi = (data && data.primeira_integracao) ? data.primeira_integracao : [];
+      const sx = (data && data.sync_em_execucao) ? data.sync_em_execucao : [];
+      const rows = [];
+      pi.forEach(function (st) {
+        const status = st.status || '?';
+        const badge = primeiraBadgeClass(status === 'queued' ? 'running' : status);
+        const scope = st.scope != null ? String(st.scope) : '—';
+        const phase = st.phase ? String(st.phase) : '—';
+        const batches = st.batches != null ? String(st.batches) : '0';
+        const td = st.total_deals != null ? st.total_deals : 0;
+        const tq = st.total_quotes != null ? st.total_quotes : 0;
+        const tqp = st.total_quote_products != null ? st.total_quote_products : 0;
+        const ctot = st.conversys_saved_total != null ? st.conversys_saved_total : 0;
+        const rid = st.run_id ? String(st.run_id).slice(0, 8) + '…' : '—';
+        rows.push(`<tr>
+          <td><span class="badge running">primeira</span></td>
+          <td>${escapeHtml(st.tenant_slug || '—')}</td>
+          <td><span class="badge ${badge}">${escapeHtml(status)}</span></td>
+          <td class="mono">${escapeHtml(scope)} · fase ${escapeHtml(phase)}<br><span class="mono" style="color:var(--muted);font-size:0.72rem;">${escapeHtml(rid)}</span></td>
+          <td class="mono">Lotes ${escapeHtml(batches)} · D${td}/Q${tq}/P${tqp}<br>Conv. grav.: ${escapeHtml(String(ctot))}</td>
+          <td>${escapeHtml(truncMsg(st.message, 200))}</td>
+        </tr>`);
+      });
+      sx.forEach(function (r) {
+        rows.push(`<tr>
+          <td><span class="badge pending">sync local</span></td>
+          <td>${escapeHtml(r.tenant || '—')}</td>
+          <td><span class="badge running">${escapeHtml(r.status)}</span></td>
+          <td class="mono">${escapeHtml(r.resource || '—')}</td>
+          <td class="mono">${escapeHtml(r.idempotency_key || '—')}</td>
+          <td class="mono">${escapeHtml(fmtDate(r.updated_at))}</td>
+        </tr>`);
+      });
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);">Nenhuma integração em execução no momento.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.join('');
+    }
+
+    async function fetchActiveIntegrations() {
+      const el = document.getElementById('activeIntegrationsFetch');
+      try {
+        const res = await fetch(apiUrl('/api/integracao/active/'), {
+          credentials: 'same-origin',
+          headers: apiHeaders({}),
+        });
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); } catch (_) { data = { parse_error: true, raw: text }; }
+        if (!res.ok) {
+          document.getElementById('activeIntegrationsBody').innerHTML =
+            '<tr><td colspan="6" style="color:var(--err);">HTTP ' + res.status + ' — ' + escapeHtml(data.detail || text.slice(0, 200)) + '</td></tr>';
+          el.textContent = 'erro';
+          return;
+        }
+        renderActiveIntegrations(data);
+        el.textContent = new Date().toLocaleTimeString('pt-BR');
+      } catch (e) {
+        el.textContent = 'erro';
+        document.getElementById('activeIntegrationsBody').innerHTML =
+          '<tr><td colspan="6" style="color:var(--err);">' + escapeHtml(explainFetchError(e)) + '</td></tr>';
+      }
+    }
+
+    function renderRuns(data) {
+      const tbody = document.getElementById('runsBody');
+      const runs = data.runs || [];
+      if (!runs.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);">Nenhuma corrida registrada. Execute um sync.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = runs.map(r => {
+        const stats = r.stats && typeof r.stats === 'object' ? JSON.stringify(r.stats) : '';
+        const err = r.error_message ? `<div class="mono" style="color:var(--err);margin-top:0.25rem;">${escapeHtml(r.error_message)}</div>` : '';
+        return `<tr>
+          <td class="mono">${fmtDate(r.created_at)}</td>
+          <td>${escapeHtml(r.tenant)}</td>
+          <td>${escapeHtml(r.resource)}</td>
+          <td><span class="badge ${badgeClass(r.status)}">${escapeHtml(r.status)}</span></td>
+          <td class="mono">${escapeHtml(r.idempotency_key)}</td>
+          <td><pre class="raw" style="max-height:80px;">${escapeHtml(stats)}</pre>${err}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function escapeHtml(s) {
+      if (!s) return '';
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    /** Mensagem legível quando o navegador não consegue falar com o Django (servidor parado, porta errada, etc.). */
+    function explainFetchError(err) {
+      const raw = (err && err.message) ? err.message : String(err);
+      if (/failed to fetch|networkerror|load failed|network request failed|aborted/i.test(raw)) {
+        return 'Sem resposta do servidor. Inicie o microserviço na mesma porta em que abriu esta página '
+          + '(ex.: py manage.py runserver 0.0.0.0:8002) e recarregue. Detalhe técnico: ' + raw;
+      }
+      return raw;
+    }
+
+    async function refreshTable() {
+      const el = document.getElementById('lastFetch');
+      try {
+        const data = await fetchRuns();
+        renderRuns(data);
+        el.textContent = new Date().toLocaleTimeString('pt-BR');
+      } catch (e) {
+        el.textContent = 'erro';
+        document.getElementById('runsBody').innerHTML =
+          '<tr><td colspan="6" style="color:var(--err);">' + escapeHtml(explainFetchError(e)) + '</td></tr>';
+      }
+    }
+
+    async function postSync(path) {
+      const tenant = document.getElementById('tenant').value.trim();
+      const odata = document.getElementById('filter').value.trim();
+      const idem = 'ui-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+
+      const headers = apiHeaders({
+        'X-Tenant-Slug': tenant,
+        'Idempotency-Key': idem,
+      });
+
+      const body = {};
+      if (odata) body['$filter'] = odata;
+
+      const statusEl = document.getElementById('responseStatus');
+      const rawEl = document.getElementById('responseBody');
+      statusEl.innerHTML = 'Enviando <strong>' + path + '</strong>…';
+      rawEl.textContent = '';
+
+      const res = await fetch(apiUrl(path), { method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify(body) });
+      const text = await res.text();
+      let json;
+      try { json = JSON.parse(text); } catch { json = { raw: text }; }
+      statusEl.innerHTML = 'HTTP <strong>' + res.status + '</strong> · ' + path;
+      rawEl.textContent = JSON.stringify(json, null, 2);
+      await refreshTable();
+      fetchActiveIntegrations();
+    }
+
+    document.getElementById('btnRefresh').addEventListener('click', function () {
+      refreshTable();
+      fetchActiveIntegrations();
+    });
+    document.getElementById('btnDeals').addEventListener('click', () => postSync('/api/sync/deals/'));
+    document.getElementById('btnContacts').addEventListener('click', () => postSync('/api/sync/contacts/'));
+    document.getElementById('btnFull').addEventListener('click', () => postSync('/api/sync/full/'));
+
+    async function startPrimeiraIntegracao(requireConversysPush, scope) {
+      const tenant = document.getElementById('tenant').value.trim();
+      const odata = document.getElementById('filter').value.trim();
+      const ccRaw = document.getElementById('conversysClienteId').value.trim();
+      const body = {};
+      if (odata) body['$filter'] = odata;
+      if (ccRaw) body['conversys_cliente_id'] = parseInt(ccRaw, 10);
+      if (requireConversysPush) body['require_conversys_push'] = true;
+      if (scope && scope !== 'full') body['scope'] = scope;
+      lastPrimeiraMsg = '';
+      document.getElementById('primeiraHistory').textContent = '';
+      document.getElementById('primeiraEstadoWrap').innerHTML = '<strong id="primeiraEstado">enviando…</strong>';
+      document.getElementById('primeiraJson').textContent = '';
+      try {
+        const res = await fetch(apiUrl('/api/integracao/primeira/'), {
+          method: 'POST',
+          headers: apiHeaders({ 'X-Tenant-Slug': tenant }),
+          credentials: 'same-origin',
+          body: JSON.stringify(body),
+        });
+        const text = await res.text();
+        let json;
+        try { json = JSON.parse(text); } catch (_) { json = { raw: text }; }
+        document.getElementById('primeiraJson').textContent = JSON.stringify(json, null, 2);
+        if (!json.run_id) {
+          const det = json.detail ? String(json.detail) : '';
+          document.getElementById('primeiraEstadoWrap').innerHTML =
+            '<strong style="color:var(--err);">Falha ao iniciar (HTTP ' + res.status + ')' +
+            (det ? ' — ' + escapeHtml(det) : '') + '</strong>';
+          return;
+        }
+        startPollingPrimeira(json.run_id);
+        fetchActiveIntegrations();
+      } catch (e) {
+        document.getElementById('primeiraEstadoWrap').innerHTML =
+          '<strong style="color:var(--err);">' + escapeHtml(explainFetchError(e)) + '</strong>';
+      }
+    }
+
+    document.getElementById('btnPrimeiraIntegracao').addEventListener('click', () => startPrimeiraIntegracao(false, 'full'));
+    document.getElementById('btnGravarConversys').addEventListener('click', () => startPrimeiraIntegracao(true, 'full'));
+    document.getElementById('btnPrimeiraQuotes').addEventListener('click', () => startPrimeiraIntegracao(false, 'quotes'));
+    document.getElementById('btnGravarQuotes').addEventListener('click', () => startPrimeiraIntegracao(true, 'quotes'));
+    document.getElementById('btnPrimeiraQuoteProducts').addEventListener('click', () => startPrimeiraIntegracao(false, 'quotes_products'));
+    document.getElementById('btnGravarQuoteProducts').addEventListener('click', () => startPrimeiraIntegracao(true, 'quotes_products'));
+
+    refreshTable();
+    fetchActiveIntegrations();
+    setInterval(refreshTable, 15000);
+    setInterval(fetchActiveIntegrations, 3000);
+  </script>
+</body>
+</html>
