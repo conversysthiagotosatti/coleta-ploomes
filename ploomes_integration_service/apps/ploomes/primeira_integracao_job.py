@@ -94,16 +94,22 @@ def get_active_primeira_integration_snapshots() -> list[dict[str, Any]]:
     return result
 
 
+def _default_primeira_batch_size() -> int:
+    return max(1, min(get_settings().page_size, 500))
+
+
 def start_primeira_integracao_job(
     *,
     tenant_slug: str | None,
     run_id: str,
     odata_filter: str | None = None,
-    batch_size: int = 50,
+    batch_size: int | None = None,
     conversys_cliente_id: int | None = None,
     require_conversys_push: bool = False,
     scope: str = "full",
 ) -> None:
+    effective_bs = batch_size if batch_size is not None else _default_primeira_batch_size()
+
     def worker() -> None:
         try:
             close_old_connections()
@@ -113,7 +119,7 @@ def start_primeira_integracao_job(
                         tenant_slug=tenant_slug,
                         run_id=run_id,
                         odata_filter=odata_filter,
-                        batch_size=batch_size,
+                        batch_size=effective_bs,
                         conversys_cliente_id=conversys_cliente_id,
                         require_conversys_push=require_conversys_push,
                         scope=scope,

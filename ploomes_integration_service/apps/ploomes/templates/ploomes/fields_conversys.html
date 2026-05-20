@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ploomes — Fields → Conversys</title>
+  <style>
+    :root { --bg:#0f1419; --panel:#1a2332; --border:#2d3a4f; --text:#e7ecf3; --muted:#8b9cb3; --accent:#3d8bfd; --ok:#3ecf8e; --err:#f56565; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+    header { padding:1.25rem 1.5rem; border-bottom:1px solid var(--border); background:linear-gradient(180deg,#151d2a 0%,var(--bg) 100%); }
+    header h1 { margin:0; font-size:1.25rem; }
+    header p { margin:.35rem 0 0; color:var(--muted); font-size:.875rem; }
+    main { padding:1.25rem 1.5rem 3rem; max-width:960px; margin:0 auto; }
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:1rem 1.1rem; margin-bottom:1rem; }
+    .card h2 { margin:0 0 .75rem; font-size:.75rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+    .toolbar { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; margin-bottom:.75rem; }
+    .hint { font-size:.8rem; color:var(--muted); }
+    button { cursor:pointer; border:none; border-radius:8px; padding:.55rem 1rem; font-weight:600; color:#fff; background:var(--accent); }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    input { padding:.5rem .65rem; border-radius:6px; border:1px solid var(--border); background:#0d1218; color:var(--text); }
+    .mono { font-family:ui-monospace,Consolas,monospace; font-size:.78rem; }
+    .err { color:var(--err); } .ok { color:var(--ok); }
+    table { width:100%; border-collapse:collapse; font-size:.8rem; }
+    th,td { text-align:left; padding:.45rem .5rem; border-bottom:1px solid var(--border); }
+    th { color:var(--muted); }
+    .badge { display:inline-block; padding:.15rem .45rem; border-radius:4px; font-size:.7rem; font-weight:600; }
+    .badge-running { background:rgba(61,139,253,.25); color:var(--accent); }
+    .badge-success { background:rgba(62,207,142,.2); color:var(--ok); }
+    .badge-failed { background:rgba(245,101,101,.2); color:var(--err); }
+    a { color:var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Fields Ploomes → Conversys</h1>
+    <p>
+      <span class="mono">{{ fields_api_base }}/Fields</span> →
+      <span class="mono">ploomes_ploomesfield</span>.
+      <a href="/">Painel</a> · <a href="/contatos-conversys/">Contatos</a>
+    </p>
+  </header>
+  <main>
+    <div class="card">
+      <h2>Sincronização</h2>
+      <div class="toolbar">
+        <label class="mono">cliente_id</label>
+        <input type="number" id="clienteId" min="1" value="{% if default_cliente_id %}{{ default_cliente_id }}{% endif %}">
+        <label class="mono">X-API-Key{% if sync_api_key_configured %} *{% endif %}</label>
+        <input type="password" id="apiKey" autocomplete="off">
+        <button type="button" id="btnSync">Sincronizar fields</button>
+      </div>
+      <p id="runStatus" class="hint mono"></p>
+      <p id="globalStatus" class="hint">Carregando…</p>
+    </div>
+    <div class="card">
+      <div class="toolbar" style="justify-content:space-between;">
+        <h2 style="margin:0;">Espelho local</h2>
+        <span class="mono" id="lastFetch">—</span>
+      </div>
+      <p class="hint" id="summaryLine">—</p>
+      <table>
+        <thead>
+          <tr><th>Id</th><th>Nome</th><th>Key</th><th>EntityId</th><th>TypeId</th><th>Atualizado</th></tr>
+        </thead>
+        <tbody id="sampleBody"><tr><td colspan="6" class="hint">—</td></tr></tbody>
+      </table>
+    </div>
+  </main>
+  <script>
+    var DASH_ORIGIN = "{{ dashboard_origin|escapejs }}" || window.location.origin;
+    var pollTimer = null;
+    function apiUrl(p) { return DASH_ORIGIN + (p.startsWith('/') ? p : '/' + p); }
+    function esc(s) { return s == null ? '' : String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+    function fmt(iso) { if (!iso) return '—'; try { return new Date(iso).toLocaleString('pt-BR'); } catch(_) { return iso; } }
+    function headers() {
+      var h = {'Content-Type':'application/json'};
+      var k = document.getElementById('apiKey').value.trim();
+      if (k) h['X-API-Key'] = k;
+      return h;
+    }
+    function q() {
+      var c = document.getElementById('clienteId').value.trim();
+      return c ? '?cliente_id=' + encodeURIComponent(c) : '';
+    }
+    function render(data) {
+      var st = document.getElementById('globalStatus');
+      var tbody = document.getElementById('sampleBody');
+      if (!data.ok) {
+        st.innerHTML = '<span class="err">' + esc(data.error) + '</span>';
+        tbody.innerHTML = '<tr><td colspan="6" class="err">—</td></tr>';
+        return;
+      }
+      st.innerHTML = '<span class="ok">OK</span> · <span class="mono">' + esc(data.api_base) + '/Fields</span>';
+      document.getElementById('summaryLine').textContent =
+        'Cliente ' + data.cliente_id + ': ' + (data.stored_count||0) + ' field(s) · ' + fmt(data.last_synced_at);
+      var rows = data.sample || [];
+      tbody.innerHTML = rows.length ? rows.map(function(r) {
+        return '<tr><td class="mono">' + esc(r.ploomes_id) + '</td><td>' + esc(r.name) +
+          '</td><td class="mono">' + esc(r.key) + '</td><td>' + esc(r.entity_id) + '</td><td>' +
+          esc(r.type_id) + '</td><td>' + fmt(r.last_update_date) + '</td></tr>';
+      }).join('') : '<tr><td colspan="6" class="hint">Nenhum field gravado.</td></tr>';
+    }
+    async function load() {
+      var res = await fetch(apiUrl('/api/fields-conversys/snapshot/') + q());
+      render(await res.json());
+      document.getElementById('lastFetch').textContent = new Date().toLocaleTimeString('pt-BR');
+    }
+    function renderRun(run) {
+      var el = document.getElementById('runStatus');
+      if (!run) return;
+      var b = run.status === 'success' ? 'badge-success' : (run.status === 'failed' ? 'badge-failed' : 'badge-running');
+      el.innerHTML = '<span class="badge ' + b + '">' + esc(run.status) + '</span> buscados: ' + (run.fetched||0) +
+        ' · gravados: ' + (run.saved||0) + (run.error ? ' <span class="err">' + esc(run.error) + '</span>' : '');
+    }
+    async function poll(id) {
+      var res = await fetch(apiUrl('/api/fields-conversys/status/?run_id=' + encodeURIComponent(id)));
+      var data = await res.json();
+      renderRun(data.run);
+      if (data.run && data.run.status === 'running') pollTimer = setTimeout(function(){ poll(id); }, 1500);
+      else {
+        document.getElementById('btnSync').disabled = false;
+        if (data.panel) render(data.panel); else load();
+      }
+    }
+    document.getElementById('btnSync').onclick = async function() {
+      var btn = document.getElementById('btnSync');
+      var cid = document.getElementById('clienteId').value.trim();
+      if (!cid) { document.getElementById('runStatus').innerHTML = '<span class="err">cliente_id obrigatório</span>'; return; }
+      btn.disabled = true;
+      if (pollTimer) clearTimeout(pollTimer);
+      var res = await fetch(apiUrl('/api/fields-conversys/run/'), {
+        method:'POST', headers:headers(), body:JSON.stringify({conversys_cliente_id:parseInt(cid,10)})
+      });
+      var data = await res.json();
+      if (!res.ok || !data.ok) {
+        document.getElementById('runStatus').innerHTML = '<span class="err">' + esc(data.error||data.detail) + '</span>';
+        btn.disabled = false;
+        return;
+      }
+      poll(data.run_id);
+      load();
+    };
+    load();
+    setInterval(load, 30000);
+  </script>
+</body>
+</html>

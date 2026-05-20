@@ -1,4 +1,4 @@
-"""Painel HTML e API JSON para propostas Ploomes próximas do vencimento (histórico clientes)."""
+"""Painel HTML e API JSON para negócios Ploomes com Fim na janela (histórico clientes, regra Conversys)."""
 
 from __future__ import annotations
 

@@ -155,12 +155,13 @@ class PrimeiraIntegracaoStartView(APIView):
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=400)
         odata_filter = request.query_params.get("$filter") or data.get("$filter") or data.get("odata_filter")
-        raw_bs = data.get("batch_size", 50)
+        default_bs = max(1, min(get_settings().page_size, 500))
+        raw_bs = data.get("batch_size", default_bs)
         try:
             batch_size = int(raw_bs)
             batch_size = max(1, min(batch_size, 500))
         except (TypeError, ValueError):
-            batch_size = 50
+            batch_size = default_bs
 
         conversys_cliente_id = None
         raw_cc = data.get("conversys_cliente_id")

@@ -62,5 +62,5 @@ def celery_integracao_conversys_full(tenant_slug: str | None = None) -> dict:
 
 @shared_task(name="ploomes.celery.aviso_propostas_vencimento")
 def celery_aviso_propostas_vencimento() -> dict:
-    """Aviso de propostas a vencer (PostgreSQL historico_clientes + e-mail/Telegram)."""
+    """Aviso de negócios com término próximo — FinishDate na janela (Postgres + e-mail/Telegram)."""
     return run_notificacoes(get_settings())

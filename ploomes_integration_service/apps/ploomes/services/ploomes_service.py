@@ -83,6 +83,25 @@ def build_client_for_tenant(tenant: Tenant) -> AsyncPloomesClient:
     )
 
 
+def build_deals_client_for_tenant(tenant: Tenant) -> AsyncPloomesClient:
+    """Cliente para ``/Deals`` (instância s06 por padrão, com ``$expand=OtherProperties``)."""
+    env = get_settings()
+    base = (
+        (tenant.api_base_url or "").strip()
+        or env.ploomes_deals_api_url
+        or env.ploomes_contacts_api_url
+        or env.ploomes_api_url
+    )
+    return AsyncPloomesClient(
+        tenant.ploomes_user_key,
+        base_url=base,
+        timeout_s=env.request_timeout,
+        max_retries=env.retry_attempts,
+        page_size=env.page_size,
+        activities_path=env.ploomes_activities_path,
+    )
+
+
 class PloomesIntegrationService:
     """Camada de aplicação — sem persistência de negócio além do que os tasks/repository coordenam."""
 
@@ -105,7 +124,7 @@ class PloomesIntegrationService:
         odata_filter: str | None = None,
         extra_params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        client = build_client_for_tenant(self.tenant)
+        client = build_deals_client_for_tenant(self.tenant)
         async with client:
             rows = await client.get_deals(odata_filter=odata_filter, extra_params=extra_params)
         return self._standard_body("deals", rows)
@@ -151,13 +170,13 @@ async def primeira_integracao(
     O ``$orderby`` padrão é por fase (``CreateDate`` em deals/quotes; só ``Id`` em ``Quotes@Products``).
     Passe ``orderby`` para forçar o mesmo critério em todos os recursos do escopo.
     """
-    client = build_client_for_tenant(tenant)
     scope_norm = normalize_primeira_integracao_scope(scope)
     phases = phases_for_primeira_integracao_scope(scope)
-    async with client:
-        for phase, path in phases:
-            phase_orderby = orderby if orderby is not None else _DEFAULT_ORDER_BY_FOR_PHASE[phase]
-            batch_index = 0
+    for phase, path in phases:
+        client = build_deals_client_for_tenant(tenant) if phase == "deals" else build_client_for_tenant(tenant)
+        phase_orderby = orderby if orderby is not None else _DEFAULT_ORDER_BY_FOR_PHASE[phase]
+        batch_index = 0
+        async with client:
             async for rows in client.iter_resource_batches(
                 path,
                 batch_size=batch_size,
@@ -179,4 +198,4 @@ async def primeira_integracao(
                         }
                     },
                 )
-                yield PrimeiraIntegracaoBatch(phase, rows)
+                yield PrimeiraIntegracaoBatch(phase=phase, rows=rows)

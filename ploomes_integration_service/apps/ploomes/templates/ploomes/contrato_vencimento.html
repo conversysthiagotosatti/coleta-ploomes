@@ -16,6 +16,7 @@
       --ok: #3ecf8e;
       --warn: #f5a623;
       --err: #f56565;
+      --amber: #fbbf24;
     }
     * { box-sizing: border-box; }
     body {
@@ -23,7 +24,7 @@
       font-family: "Segoe UI", system-ui, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.45;
       min-height: 100vh;
     }
     header {
@@ -33,7 +34,7 @@
     }
     header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
     header p { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.875rem; }
-    main { padding: 1.25rem 1.5rem 3rem; max-width: 1280px; margin: 0 auto; }
+    main { padding: 1.25rem 1.5rem 3rem; max-width: 720px; margin: 0 auto; }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -59,26 +60,6 @@
     }
     .toolbar span { color: var(--muted); font-size: 0.85rem; }
     #lastFetch { color: var(--accent); }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.82rem;
-    }
-    th, td {
-      text-align: left;
-      padding: 0.55rem 0.5rem;
-      border-bottom: 1px solid var(--border);
-      vertical-align: top;
-    }
-    th {
-      color: var(--muted);
-      font-weight: 600;
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-    tr:hover td { background: rgba(255,255,255,0.02); }
-    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; word-break: break-all; }
     .hint { font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }
     button {
       cursor: pointer;
@@ -91,7 +72,6 @@
       background: var(--accent);
     }
     button:hover { opacity: 0.92; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
     input[type="password"] {
       padding: 0.5rem 0.65rem;
       border-radius: 6px;
@@ -103,29 +83,100 @@
     }
     .err { color: var(--err); }
     .ok { color: var(--ok); }
-    .subhead { font-size: 0.9rem; color: var(--muted); margin: 0.5rem 0 0.75rem; }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; }
+    .deal-list {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(13, 18, 24, 0.5);
+    }
+    details.exp-deal { border-bottom: 1px solid var(--border); }
+    details.exp-deal:last-child { border-bottom: none; }
+    details.exp-deal > summary {
+      list-style: none;
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+      padding: 0.65rem 0.75rem;
+      cursor: pointer;
+      user-select: none;
+    }
+    details.exp-deal > summary::-webkit-details-marker { display: none; }
+    details.exp-deal > summary::before {
+      content: '+';
+      flex: 0 0 2rem;
+      width: 2rem;
+      height: 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--text);
+      margin-top: 0.1rem;
+    }
+    details[open].exp-deal > summary::before { content: '−'; }
+    .deal-summary-text { flex: 1; min-width: 0; text-align: left; }
+    .deal-title { font-size: 0.9rem; font-weight: 600; color: var(--text); word-break: break-word; }
+    .deal-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.85rem;
+      margin-top: 0.25rem;
+      font-size: 0.68rem;
+      color: var(--muted);
+    }
+    .deal-meta .fim { color: rgba(251, 191, 36, 0.95); }
+    .deal-body { padding: 0 0.75rem 0.65rem 2.75rem; font-size: 0.75rem; color: var(--muted); }
+    .deal-body ul { margin: 0; padding-left: 1rem; }
+    .deal-body li { margin: 0.2rem 0; }
+    .empty-banner {
+      padding: 1.25rem;
+      border-radius: 10px;
+      border: 1px dashed var(--border);
+      color: var(--muted);
+      text-align: center;
+      font-size: 0.9rem;
+    }
   </style>
 </head>
 <body>
   <header>
-    <h1>Propostas Ploomes a vencer</h1>
-    <p>Dados do PostgreSQL <span class="mono">historico_clientes</span> — parâmetros <span class="mono">CONTRATO_TERMINO_AVISO_DIAS</span> e <span class="mono">CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS</span>. Atualização automática a cada 5 minutos.</p>
+    <h1>Propostas a vencer (Ploomes)</h1>
+    <p>Mesma lógica do <span class="mono">ambiente-conversys</span> (<span class="mono">PloomesPropostaTree</span> · variante expiring): negócios com <strong>Fim</strong> (<span class="mono">FinishDate</span>) entre hoje e hoje + <span class="mono">CONTRATO_TERMINO_AVISO_DIAS</span>. E-mails: <span class="mono">CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS</span> ou <span class="mono">CONTRATO_TERMINO_NOTIFICAR_EMAILS</span>. Atualização a cada 5 minutos.</p>
   </header>
   <main>
     <div class="card">
       <div class="toolbar">
         <h2 style="margin:0;">Resumo</h2>
-        <span>Última leitura: <strong id="lastFetch">—</strong> · Próximo refresh da página: 5 min</span>
+        <span>Última leitura: <strong id="lastFetch">—</strong></span>
       </div>
       <p id="globalStatus" class="hint" style="margin-top:0;">Carregando…</p>
       <div class="toolbar" style="margin-top:0.75rem;">
-        <label class="mono" style="color:var(--muted);font-size:0.8rem;">X-API-Key (para disparar notificações){% if sync_api_key_configured %} obrigatório{% endif %}</label>
+        <label class="mono" style="color:var(--muted);font-size:0.8rem;">X-API-Key{% if sync_api_key_configured %} (obrigatório){% endif %}</label>
         <input type="password" id="apiKey" placeholder="Chave" autocomplete="off">
-        <button type="button" id="btnRun">Enviar e-mails / Telegram agora</button>
+        <button type="button" id="btnRun">Enviar e-mails / Telegram</button>
       </div>
       <p id="runResult" class="hint mono"></p>
     </div>
-    <div id="blocks"></div>
+
+    <div class="card">
+      <div class="toolbar">
+        <h2 style="margin:0;">Negócios na janela</h2>
+        <span class="mono" id="contagemNegocios">—</span>
+      </div>
+      <p class="hint" style="margin-top:0;">Ordenados pelo <strong>Fim</strong> do negócio. Expanda para ver propostas (quotes) filhas.</p>
+      <div id="listaNegocios"></div>
+    </div>
+
+    <div class="card">
+      <h2>Por cliente</h2>
+      <p class="hint" style="margin-top:0;">Parâmetros e destinatários resolvidos.</p>
+      <div id="blocks"></div>
+    </div>
   </main>
   <script>
     var DASH_ORIGIN = "{{ dashboard_origin|escapejs }}";
@@ -142,50 +193,90 @@
       if (!iso) return '—';
       try { return new Date(iso).toLocaleString('pt-BR'); } catch (_) { return iso; }
     }
+    function flattenNegocios(clientes) {
+      var rows = [];
+      (clientes || []).forEach(function (c) {
+        (c.negocios || []).forEach(function (n) {
+          rows.push({ cliente_id: c.cliente_id, n: n });
+        });
+      });
+      rows.sort(function (a, b) {
+        return new Date(a.n.fim) - new Date(b.n.fim);
+      });
+      return rows;
+    }
+    function renderListaNegocios(clientes) {
+      var wrap = document.getElementById('listaNegocios');
+      var cnt = document.getElementById('contagemNegocios');
+      var flat = flattenNegocios(clientes);
+      cnt.textContent = flat.length + ' negócio(s)';
+      if (!flat.length) {
+        wrap.innerHTML = '<div class="empty-banner">Nenhum negócio com <strong>Fim</strong> na janela. Confira <span class="mono">finish_date</span> em <span class="mono">ploomes_ploomesdeal</span>, o parâmetro <span class="mono">CONTRATO_TERMINO_AVISO_DIAS</span> e a sincronização Ploomes → Postgres.</div>';
+        return;
+      }
+      var html = '<div class="deal-list">';
+      flat.forEach(function (row) {
+        var n = row.n;
+        var cid = row.cliente_id;
+        var quotes = n.quotes || [];
+        var qHtml = '';
+        if (quotes.length) {
+          qHtml = '<div class="deal-body"><strong style="color:var(--text);font-size:0.72rem;">Propostas (quotes)</strong><ul>';
+          quotes.forEach(function (q) {
+            var ql = (q.titulo || '').trim() || ('Quote #' + q.quote_ploomes_id);
+            qHtml += '<li><span class="mono">Id ' + escapeHtml(String(q.quote_ploomes_id)) + '</span> — ' + escapeHtml(ql);
+            if (q.numero != null) qHtml += ' <span class="mono">(nº ' + escapeHtml(String(q.numero)) + ')</span>';
+            qHtml += '</li>';
+          });
+          qHtml += '</ul></div>';
+        } else {
+          qHtml = '<div class="deal-body">Sem quotes espelhadas para este negócio.</div>';
+        }
+        html += '<details class="exp-deal"><summary><div class="deal-summary-text">';
+        html += '<div class="deal-title">' + escapeHtml(n.titulo || '') + '</div>';
+        html += '<div class="deal-meta">';
+        html += '<span class="mono">Cliente ' + escapeHtml(String(cid)) + '</span>';
+        html += '<span class="mono">Id ' + escapeHtml(String(n.deal_ploomes_id)) + '</span>';
+        html += '<span class="fim">Fim: ' + escapeHtml(fmtLocal(n.fim)) + '</span>';
+        html += '<span>' + escapeHtml(fmtLocal(n.atualizado_em)) + '</span>';
+        html += '</div></div></summary>';
+        html += qHtml;
+        html += '</details>';
+      });
+      html += '</div>';
+      wrap.innerHTML = html;
+    }
     function render(data) {
       var st = document.getElementById('globalStatus');
       var blocks = document.getElementById('blocks');
       if (!data.ok) {
         st.innerHTML = '<span class="err">' + escapeHtml(data.error || 'Erro') + '</span>';
         blocks.innerHTML = '';
+        document.getElementById('listaNegocios').innerHTML = '';
+        document.getElementById('contagemNegocios').textContent = '—';
         return;
       }
-      st.innerHTML = '<span class="ok">PostgreSQL OK</span> · gerado em <span class="mono">' + escapeHtml(data.generated_at || '') + '</span>';
+      var crit = data.criterio ? ' · critério: <span class="mono">' + escapeHtml(data.criterio) + '</span>' : '';
+      st.innerHTML = '<span class="ok">PostgreSQL OK</span>' + crit + ' · <span class="mono">' + escapeHtml(data.generated_at || '') + '</span>';
+      renderListaNegocios(data.clientes || []);
       var html = '';
       (data.clientes || []).forEach(function (c) {
-        var props = c.propostas || [];
+        var negs = c.negocios || [];
         var dest = c.destinatarios_resolvidos || [];
         var paramAviso = (c.parametros && c.parametros.CONTRATO_TERMINO_AVISO_DIAS != null)
-          ? String(c.parametros.CONTRATO_TERMINO_AVISO_DIAS) : '(padrão 30)';
+          ? String(c.parametros.CONTRATO_TERMINO_AVISO_DIAS) : '(padrão 90)';
         var paramEmails = (c.parametros && c.parametros.CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS && c.parametros.CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS.length)
           ? c.parametros.CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS.join(', ') : '—';
-        html += '<div class="card"><h2>Cliente ID ' + escapeHtml(String(c.cliente_id)) + '</h2>';
-        html += '<p class="subhead">Aviso (dias): <span class="mono">' + escapeHtml(String(c.aviso_dias_efetivo)) + '</span> · parâmetro: <span class="mono">' + escapeHtml(paramAviso) + '</span><br>';
-        html += 'E-mails no parâmetro: <span class="mono">' + escapeHtml(paramEmails) + '</span></p>';
-        html += '<p class="hint">Destinatários (usuários do histórico com mesmo e-mail e vínculo ativo ao cliente): ';
+        html += '<div style="margin-bottom:0.85rem;padding-bottom:0.85rem;border-bottom:1px solid var(--border);">';
+        html += '<div class="mono" style="font-weight:600;color:var(--text);">Cliente ' + escapeHtml(String(c.cliente_id)) + '</div>';
+        html += '<p class="hint" style="margin:0.35rem 0 0;">Janela: <span class="mono">' + escapeHtml(String(c.aviso_dias_efetivo)) + '</span> dias · parâmetro aviso: <span class="mono">' + escapeHtml(paramAviso) + '</span><br>';
+        html += 'E-mails: <span class="mono">' + escapeHtml(paramEmails) + '</span><br>';
+        html += 'Negócios na janela: <strong>' + negs.length + '</strong> · Destinatários: ';
         if (!dest.length) html += '<span class="err">nenhum</span>';
-        else {
-          html += dest.map(function (u) {
-            return '<span class="mono">' + escapeHtml(u.email) + '</span>' + (u.telegram_configurado ? ' (Telegram)' : '');
-          }).join(', ');
-        }
-        html += '</p>';
-        if (!props.length) {
-          html += '<p class="hint">Nenhuma proposta com vencimento na janela (negócio espelhado em <span class="mono">ploomes_ploomesdeal</span>).</p></div>';
-          return;
-        }
-        html += '<div style="overflow-x:auto;"><table><thead><tr>';
-        html += '<th>Proposta</th><th>Negócio</th><th>Título</th><th>Vencimento</th><th>Valor</th></tr></thead><tbody>';
-        props.forEach(function (p) {
-          html += '<tr><td class="mono">#' + escapeHtml(String(p.numero != null ? p.numero : p.quote_ploomes_id)) + ' (id ' + escapeHtml(String(p.quote_ploomes_id)) + ')</td>';
-          html += '<td>' + escapeHtml(p.negocio || '—') + '</td>';
-          html += '<td>' + escapeHtml(p.titulo || '—') + '</td>';
-          html += '<td class="mono">' + escapeHtml(fmtLocal(p.vencimento)) + '</td>';
-          html += '<td class="mono">' + escapeHtml(p.valor || '—') + '</td></tr>';
-        });
-        html += '</tbody></table></div></div>';
+        else html += dest.map(function (u) { return '<span class="mono">' + escapeHtml(u.email) + '</span>' + (u.telegram_configurado ? ' (Telegram)' : ''); }).join(', ');
+        html += '</p></div>';
       });
-      blocks.innerHTML = html || '<div class="card"><p class="hint">Nenhum cliente com negócios espelhados.</p></div>';
+      blocks.innerHTML = html || '<p class="hint">Nenhum cliente com negócios espelhados.</p>';
     }
     async function loadSnapshot() {
       var el = document.getElementById('lastFetch');

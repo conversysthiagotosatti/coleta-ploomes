@@ -189,7 +189,7 @@ async def _sync_resource(
 async def sync_scheduled_integracao_conversys(tenant_slug: str | None = None) -> dict[str, Any]:
     """
     Integração agendada: deals + quotes + quotes@Products com gravação no Conversys (UPSERT).
-    Respeita ``PLOOMES_MAX_REQUESTS_PER_SECOND`` (limitador no cliente HTTP).
+    Respeita ``PLOOMES_MAX_REQUESTS_PER_MINUTE`` (limitador no cliente HTTP).
     """
     from apps.ploomes.scheduled_integracao import (
         run_integracao_conversys_full_all_active_tenants,

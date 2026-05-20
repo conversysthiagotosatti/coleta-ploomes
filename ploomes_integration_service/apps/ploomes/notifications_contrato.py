@@ -1,4 +1,4 @@
-"""E-mail e Telegram para aviso de vencimento de propostas (Ploomes no histórico)."""
+"""E-mail e Telegram para aviso de negócios com término próximo (histórico Ploomes / Conversys)."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from typing import Any
 
 import httpx
 from django.conf import settings
-from django.utils import timezone as django_timezone
 from django.core.cache import cache
 from django.core.mail import send_mail
+from django.utils import timezone as django_timezone
 
 from core.config.env import ServiceEnv
 
@@ -23,16 +23,13 @@ def _digest_cache_key(user_id: int, cliente_id: int, day_iso: str) -> str:
 def _format_body(cliente_id: int, items: list[dict[str, Any]]) -> str:
     lines = [
         f"Cliente (histórico) ID: {cliente_id}",
-        "As seguintes propostas Ploomes estão com vencimento no período configurado:",
+        "Os seguintes negócios Ploomes têm data de término (Fim) no período configurado:",
         "",
     ]
     for it in items:
         lines.append(
-            f"- Proposta #{it.get('numero') or it.get('quote_ploomes_id')} "
-            f"(Ploomes Id {it.get('quote_ploomes_id')}) — "
-            f"Negócio: {it.get('negocio') or '—'} — "
-            f"Título: {it.get('titulo') or '—'} — "
-            f"Vencimento: {it.get('vencimento')} — "
+            f"- {it.get('titulo') or '—'} (Id negócio {it.get('deal_ploomes_id')}) — "
+            f"Fim: {it.get('fim')} — "
             f"Valor: {it.get('valor') or '—'}",
         )
     lines.append("")
@@ -59,7 +56,7 @@ def _send_telegram(token: str, chat_id: str, text: str) -> bool:
 
 def notify_contrato_vencimento_batch(_env: ServiceEnv, clientes: list[dict[str, Any]]) -> dict[str, Any]:
     """
-    Para cada cliente com propostas, envia e-mail e Telegram aos usuários resolvidos.
+    Para cada cliente com negócios na janela, envia e-mail e Telegram aos usuários resolvidos.
     No máximo um digest por usuário/cliente/dia (cache 24h).
     """
     mail_from = (getattr(settings, "DEFAULT_FROM_EMAIL", None) or "").strip() or "noreply@localhost"
@@ -77,14 +74,14 @@ def notify_contrato_vencimento_batch(_env: ServiceEnv, clientes: list[dict[str, 
 
     for block in clientes:
         cid = int(block["cliente_id"])
-        props = block.get("propostas") or []
-        if not props:
+        items = block.get("negocios") or []
+        if not items:
             continue
         users = block.get("destinatarios_resolvidos") or []
         if not users:
             log.info(
                 "contrato_vencimento_sem_destinatario",
-                extra={"extra_fields": {"cliente_id": cid, "propostas": len(props)}},
+                extra={"extra_fields": {"cliente_id": cid, "negocios": len(items)}},
             )
             continue
 
@@ -92,9 +89,8 @@ def notify_contrato_vencimento_batch(_env: ServiceEnv, clientes: list[dict[str, 
             uid = int(u["user_id"])
             email = (u.get("email") or "").strip()
             chat_id = (u.get("telegram_chat_id") or "").strip() or None
-            items = list(props)
-            body = _format_body(cid, items)
-            subject = f"[Ploomes] {len(items)} proposta(s) a vencer — cliente {cid}"
+            body = _format_body(cid, list(items))
+            subject = f"[Ploomes] {len(items)} negócio(s) com término próximo — cliente {cid}"
 
             dkey = _digest_cache_key(uid, cid, day_iso)
             if cache.get(dkey):

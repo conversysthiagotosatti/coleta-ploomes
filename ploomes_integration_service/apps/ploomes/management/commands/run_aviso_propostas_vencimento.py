@@ -15,8 +15,9 @@ log = logging.getLogger("ploomes.contrato_vencimento")
 
 class Command(BaseCommand):
     help = (
-        "Lê CONTRATO_TERMINO_AVISO_DIAS e CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS em "
-        "parametro_parametrocliente, lista propostas (quotes) ligadas a negócios espelhados e envia notificações."
+        "Lê CONTRATO_TERMINO_AVISO_DIAS e e-mails de notificação (CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS ou "
+        "CONTRATO_TERMINO_NOTIFICAR_EMAILS) em parametro_parametrocliente, lista negócios com FinishDate na janela "
+        "(mesma lógica que Propostas a vencer no Conversys) e envia notificações."
     )
 
     def handle(self, *args, **options):

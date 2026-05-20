@@ -1,7 +1,13 @@
-"""Consultas no PostgreSQL ``historico_clientes`` (Conversys): parâmetros, propostas e usuários."""
+"""Consultas no PostgreSQL ``historico_clientes`` (Conversys): parâmetros, negócios a vencer e usuários.
+
+A janela “propostas a vencer” segue a mesma regra do ``ambiente-conversys`` (``PloomesPropostaTree``,
+variante ``expiring``): filtra **negócios** pela data de término ``FinishDate`` (Fim) entre hoje e
+hoje + ``CONTRATO_TERMINO_AVISO_DIAS``, e lista **quotes** filhas para expansão no painel.
+"""
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
@@ -17,6 +23,7 @@ from core.config.env import ServiceEnv
 
 PARAM_AVISO_DIAS = "CONTRATO_TERMINO_AVISO_DIAS"
 PARAM_NOTIFY_EMAILS = "CONTRATO_TERMINO_NOTIFICAR_USER_EMAILS"
+PARAM_NOTIFY_EMAILS_LEGACY = "CONTRATO_TERMINO_NOTIFICAR_EMAILS"
 
 
 @dataclass(frozen=True)
@@ -27,15 +34,15 @@ class ClienteParametrosContrato:
 
 
 @dataclass(frozen=True)
-class PropostaVencimentoRow:
+class NegocioVencimentoRow:
     cliente_id: int
-    quote_ploomes_id: int
-    deal_ploomes_id: int | None
-    quote_title: str | None
-    deal_title: str | None
-    quote_number: int | None
-    expiration_date: datetime
+    deal_ploomes_id: int
+    title: str | None
+    finish_date: datetime
+    last_update_date: datetime | None
+    create_date: datetime | None
     amount: Any | None
+    deal_number: str | None
 
 
 @dataclass(frozen=True)
@@ -54,16 +61,40 @@ def _tz() -> ZoneInfo:
 def _parse_emails_param(raw: str | None) -> tuple[str, ...]:
     if not raw or not str(raw).strip():
         return ()
-    parts = re.split(r"[,;\n]+", str(raw))
-    out: list[str] = []
+    s = str(raw).strip()
+    if s.startswith("["):
+        try:
+            data = json.loads(s)
+            if isinstance(data, list):
+                out: list[str] = []
+                for item in data:
+                    e = str(item).strip().lower()
+                    if e and "@" in e:
+                        out.append(e)
+                return tuple(out)
+        except json.JSONDecodeError:
+            pass
+    parts = re.split(r"[,;\n]+", s)
+    out = []
     for p in parts:
-        e = p.strip().lower()
+        e = p.strip().lower().strip('"').strip("'")
         if e and "@" in e:
             out.append(e)
     return tuple(out)
 
 
-def _parse_aviso_dias(raw: str | None, default: int = 30) -> int:
+def _merge_email_tuple(*parts: tuple[str, ...]) -> tuple[str, ...]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for tup in parts:
+        for e in tup:
+            if e not in seen:
+                seen.add(e)
+                out.append(e)
+    return tuple(out)
+
+
+def _parse_aviso_dias(raw: str | None, default: int = 90) -> int:
     if raw is None or not str(raw).strip():
         return default
     try:
@@ -79,12 +110,12 @@ def load_parametros_por_cliente(env: ServiceEnv) -> dict[int, ClienteParametrosC
     sql = """
         SELECT cliente_id, nome, valor
         FROM parametro_parametrocliente
-        WHERE nome IN (%s, %s)
+        WHERE nome IN (%s, %s, %s)
     """
     out: dict[int, dict[str, str]] = {}
     with psycopg.connect(build_conversys_conninfo(env), row_factory=dict_row) as conn:
         with conn.cursor() as cur:
-            cur.execute(sql, (PARAM_AVISO_DIAS, PARAM_NOTIFY_EMAILS))
+            cur.execute(sql, (PARAM_AVISO_DIAS, PARAM_NOTIFY_EMAILS, PARAM_NOTIFY_EMAILS_LEGACY))
             for row in cur.fetchall():
                 cid = int(row["cliente_id"])
                 bucket = out.setdefault(cid, {})
@@ -92,10 +123,14 @@ def load_parametros_por_cliente(env: ServiceEnv) -> dict[int, ClienteParametrosC
 
     merged: dict[int, ClienteParametrosContrato] = {}
     for cid, vals in out.items():
+        emails = _merge_email_tuple(
+            _parse_emails_param(vals.get(PARAM_NOTIFY_EMAILS)),
+            _parse_emails_param(vals.get(PARAM_NOTIFY_EMAILS_LEGACY)),
+        )
         merged[cid] = ClienteParametrosContrato(
             cliente_id=cid,
             aviso_dias=_parse_aviso_dias(vals.get(PARAM_AVISO_DIAS)),
-            emails_notificacao=_parse_emails_param(vals.get(PARAM_NOTIFY_EMAILS)),
+            emails_notificacao=emails,
         )
     return merged
 
@@ -119,55 +154,99 @@ def list_cliente_ids_com_deals(env: ServiceEnv) -> list[int]:
             return [int(r[0]) for r in cur.fetchall()]
 
 
-def fetch_propostas_na_janela(
+def fetch_negocios_na_janela(
     env: ServiceEnv,
     *,
     cliente_id: int,
     aviso_dias: int,
-) -> list[PropostaVencimentoRow]:
-    """Propostas (quotes) ligadas a negócios espelhados, com vencimento na janela [hoje, hoje+N] (fuso do Django)."""
+) -> list[NegocioVencimentoRow]:
+    """Negócios com ``finish_date`` (Fim / FinishDate) na janela [hoje, hoje+N], como ``dealFinishesWithinNextDays`` no front Conversys."""
     if not conversys_postgres_configured(env):
         return []
     exp_start, exp_end = _window_utc_fixed(aviso_dias=aviso_dias)
     sql = """
         SELECT
-            q.cliente_id,
-            q.ploomes_id AS quote_ploomes_id,
-            q.deal_id AS deal_ploomes_id,
-            q.title AS quote_title,
-            d.title AS deal_title,
-            q.quote_number,
-            q.expiration_date,
-            q.amount
-        FROM ploomes_ploomesquote q
-        INNER JOIN ploomes_ploomesdeal d
-            ON d.cliente_id = q.cliente_id
-            AND d.ploomes_id = q.deal_id
-        WHERE q.cliente_id = %s
-          AND q.deal_id IS NOT NULL
-          AND q.expiration_date IS NOT NULL
-          AND q.expiration_date >= %s
-          AND q.expiration_date <= %s
-        ORDER BY q.expiration_date ASC, q.ploomes_id ASC
+            cliente_id,
+            ploomes_id AS deal_ploomes_id,
+            title,
+            finish_date,
+            last_update_date,
+            create_date,
+            amount,
+            deal_number
+        FROM ploomes_ploomesdeal
+        WHERE cliente_id = %s
+          AND finish_date IS NOT NULL
+          AND finish_date >= %s
+          AND finish_date <= %s
+        ORDER BY finish_date ASC, ploomes_id ASC
     """
-    rows: list[PropostaVencimentoRow] = []
+    rows: list[NegocioVencimentoRow] = []
     with psycopg.connect(build_conversys_conninfo(env), row_factory=dict_row) as conn:
         with conn.cursor() as cur:
             cur.execute(sql, (cliente_id, exp_start, exp_end))
             for r in cur.fetchall():
                 rows.append(
-                    PropostaVencimentoRow(
+                    NegocioVencimentoRow(
                         cliente_id=int(r["cliente_id"]),
-                        quote_ploomes_id=int(r["quote_ploomes_id"]),
-                        deal_ploomes_id=int(r["deal_ploomes_id"]) if r["deal_ploomes_id"] is not None else None,
-                        quote_title=r["quote_title"],
-                        deal_title=r["deal_title"],
-                        quote_number=int(r["quote_number"]) if r["quote_number"] is not None else None,
-                        expiration_date=r["expiration_date"],
+                        deal_ploomes_id=int(r["deal_ploomes_id"]),
+                        title=r["title"],
+                        finish_date=r["finish_date"],
+                        last_update_date=r["last_update_date"],
+                        create_date=r["create_date"],
                         amount=r["amount"],
+                        deal_number=r["deal_number"],
                     )
                 )
     return rows
+
+
+def fetch_quotes_por_deal_ids(
+    env: ServiceEnv,
+    *,
+    cliente_id: int,
+    deal_ploomes_ids: list[int],
+) -> dict[int, list[dict[str, Any]]]:
+    """Quotes filhas por ``deal_id`` (ordenadas como no front: LastUpdate / Date / Create)."""
+    if not deal_ploomes_ids or not conversys_postgres_configured(env):
+        return {}
+    sql = """
+        SELECT
+            deal_id,
+            ploomes_id AS quote_ploomes_id,
+            title,
+            quote_number,
+            expiration_date,
+            last_update_date,
+            create_date,
+            amount
+        FROM ploomes_ploomesquote
+        WHERE cliente_id = %s
+          AND deal_id IS NOT NULL
+          AND deal_id = ANY(%s)
+        ORDER BY deal_id,
+            COALESCE(last_update_date, create_date) DESC NULLS LAST,
+            ploomes_id DESC
+    """
+    by_deal: dict[int, list[dict[str, Any]]] = {}
+    with psycopg.connect(build_conversys_conninfo(env), row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, (cliente_id, deal_ploomes_ids))
+            for r in cur.fetchall():
+                did = int(r["deal_id"])
+                lst = by_deal.setdefault(did, [])
+                lst.append(
+                    {
+                        "quote_ploomes_id": int(r["quote_ploomes_id"]),
+                        "titulo": r["title"],
+                        "numero": int(r["quote_number"]) if r["quote_number"] is not None else None,
+                        "expiration_date": r["expiration_date"].isoformat() if r["expiration_date"] else None,
+                        "last_update_date": r["last_update_date"].isoformat() if r["last_update_date"] else None,
+                        "create_date": r["create_date"].isoformat() if r["create_date"] else None,
+                        "valor": str(r["amount"]) if r["amount"] is not None else None,
+                    }
+                )
+    return by_deal
 
 
 def resolve_usuarios_por_emails(
@@ -215,7 +294,7 @@ def resolve_usuarios_por_emails(
 
 
 def collect_snapshot(env: ServiceEnv) -> dict[str, Any]:
-    """Agrega propostas por cliente conforme parâmetros cadastrados."""
+    """Agrega negócios com Fim na janela (``FinishDate``), por cliente, alinhado ao Conversys."""
     if not conversys_postgres_configured(env):
         return {
             "ok": False,
@@ -228,10 +307,26 @@ def collect_snapshot(env: ServiceEnv) -> dict[str, Any]:
     clientes_payload: list[dict[str, Any]] = []
     for cid in cliente_ids:
         p = params_map.get(cid)
-        aviso = p.aviso_dias if p else 30
+        aviso = p.aviso_dias if p else 90
         emails_cfg = p.emails_notificacao if p else ()
-        propostas = fetch_propostas_na_janela(env, cliente_id=cid, aviso_dias=aviso)
+        negocios_rows = fetch_negocios_na_janela(env, cliente_id=cid, aviso_dias=aviso)
+        deal_ids = [n.deal_ploomes_id for n in negocios_rows]
+        quotes_by_deal = fetch_quotes_por_deal_ids(env, cliente_id=cid, deal_ploomes_ids=deal_ids)
         usuarios = resolve_usuarios_por_emails(env, cliente_id=cid, emails=emails_cfg) if emails_cfg else []
+        neg_payload: list[dict[str, Any]] = []
+        for n in negocios_rows:
+            hint_dt = n.last_update_date or n.create_date
+            neg_payload.append(
+                {
+                    "deal_ploomes_id": n.deal_ploomes_id,
+                    "titulo": (n.title or "").strip() or f"Deal #{n.deal_ploomes_id}",
+                    "fim": n.finish_date.isoformat(),
+                    "atualizado_em": hint_dt.isoformat() if hint_dt else None,
+                    "valor": str(n.amount) if n.amount is not None else None,
+                    "deal_number": n.deal_number,
+                    "quotes": quotes_by_deal.get(n.deal_ploomes_id, []),
+                }
+            )
         clientes_payload.append(
             {
                 "cliente_id": cid,
@@ -250,23 +345,13 @@ def collect_snapshot(env: ServiceEnv) -> dict[str, Any]:
                     }
                     for u in usuarios
                 ],
-                "propostas": [
-                    {
-                        "quote_ploomes_id": pr.quote_ploomes_id,
-                        "deal_ploomes_id": pr.deal_ploomes_id,
-                        "titulo": pr.quote_title,
-                        "negocio": pr.deal_title,
-                        "numero": pr.quote_number,
-                        "vencimento": pr.expiration_date.isoformat(),
-                        "valor": str(pr.amount) if pr.amount is not None else None,
-                    }
-                    for pr in propostas
-                ],
+                "negocios": neg_payload,
             }
         )
     return {
         "ok": True,
         "clientes": clientes_payload,
+        "criterio": "finish_date_deal",
         "generated_at": datetime.now(_tz()).isoformat(),
     }
 

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import random
 from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 
 from core.http.ploomes_rate_limit import get_ploomes_http_rate_limiter
-from core.http.retry_async import async_retry, is_retryable_status
+from core.http.retry_async import is_retryable_status
 from core.utils.payload import rows_from_ploomes_payload
 
 log = logging.getLogger("ploomes.client")
@@ -101,54 +103,83 @@ class AsyncPloomesClient:
     ) -> Any:
         url = f"{self.base_url}/{path.lstrip('/')}"
         client = self._ensure_client()
+        limiter = get_ploomes_http_rate_limiter()
+        operation = f"{method} {path}"
+        last_exc: PloomesAPIError | None = None
 
-        async def _call() -> Any:
-            await get_ploomes_http_rate_limiter().acquire()
-            r = await client.request(method, url, headers=self._headers(), params=params)
-            body_preview = (r.text or "")[:8000]
-            if r.status_code < 400:
-                try:
-                    data = r.json()
-                except ValueError as exc:
-                    raise PloomesAPIError(r.status_code, f"Resposta não é JSON: {exc}") from exc
-                log.info(
-                    "ploomes_http_ok",
+        for attempt in range(max(1, self.max_retries)):
+            try:
+                await limiter.acquire()
+                r = await client.request(method, url, headers=self._headers(), params=params)
+                body_preview = (r.text or "")[:8000]
+                if r.status_code < 400:
+                    try:
+                        data = r.json()
+                    except ValueError as exc:
+                        raise PloomesAPIError(r.status_code, f"Resposta não é JSON: {exc}") from exc
+                    log.info(
+                        "ploomes_http_ok",
+                        extra={
+                            "extra_fields": {
+                                "method": method,
+                                "url": url,
+                                "status": r.status_code,
+                                "params": params or {},
+                            }
+                        },
+                    )
+                    return data
+                if r.status_code == 429:
+                    await limiter.on_rate_limited()
+                if is_retryable_status(r.status_code):
+                    raise PloomesAPIError(r.status_code, body_preview)
+                raise PloomesAPIError(r.status_code, body_preview)
+            except PloomesAPIError as exc:
+                last_exc = exc
+                if attempt >= self.max_retries - 1:
+                    break
+                if exc.status_code == 429:
+                    log.warning(
+                        "ploomes_http_429_retry",
+                        extra={
+                            "extra_fields": {
+                                "operation": operation,
+                                "attempt": attempt + 1,
+                            }
+                        },
+                    )
+                    continue
+                if not is_retryable_status(exc.status_code):
+                    break
+                delay = min(30.0, 2.0 * (2**attempt))
+                sleep_s = delay + random.uniform(0, delay * 0.2)
+                log.warning(
+                    "retry_scheduled",
                     extra={
                         "extra_fields": {
-                            "method": method,
-                            "url": url,
-                            "status": r.status_code,
-                            "params": params or {},
+                            "operation": operation,
+                            "attempt": attempt + 1,
+                            "sleep_s": round(sleep_s, 3),
+                            "error": str(exc),
                         }
                     },
                 )
-                return data
-            if is_retryable_status(r.status_code):
-                raise PloomesAPIError(r.status_code, body_preview)
-            raise PloomesAPIError(r.status_code, body_preview)
+                await asyncio.sleep(sleep_s)
 
-        try:
-            return await async_retry(
-                _call,
-                attempts=self.max_retries,
-                base_delay_s=1.0,
-                retry_on=lambda exc: isinstance(exc, PloomesAPIError)
-                and is_retryable_status(exc.status_code),
-                operation=f"{method} {path}",
-            )
-        except PloomesAPIError as exc:
-            log.error(
-                "ploomes_http_error",
-                extra={
-                    "extra_fields": {
-                        "method": method,
-                        "url": url,
-                        "status": exc.status_code,
-                        "body_preview": summarize_ploomes_error_body(exc.body, max_len=1200),
-                    }
-                },
-            )
-            raise
+        if last_exc is None:
+            raise RuntimeError("ploomes request failed without exception")
+        log.error(
+            "ploomes_http_error",
+            extra={
+                "extra_fields": {
+                    "method": method,
+                    "url": url,
+                    "status": last_exc.status_code,
+                    "body_preview": summarize_ploomes_error_body(last_exc.body, max_len=1200),
+                }
+            },
+        )
+        raise last_exc
 
     async def _fetch_all_pages(
         self,
@@ -209,14 +240,16 @@ class AsyncPloomesClient:
         skip = 0
         pages_done = 0
         bs = max(1, batch_size)
+        merged_extra: dict[str, Any] = dict(extra_params or {})
+        if path.lower() == "deals" and "$expand" not in merged_extra:
+            merged_extra["$expand"] = "OtherProperties"
         for _page_idx in range(self.max_pages):
             params: dict[str, Any] = {"$skip": skip, "$top": bs, "$orderby": orderby}
             if odata_filter:
                 params["$filter"] = odata_filter
-            if extra_params:
-                for k, v in extra_params.items():
-                    if k not in params:
-                        params[k] = v
+            for k, v in merged_extra.items():
+                if k not in params:
+                    params[k] = v
             payload = await self._request_json("GET", path, params=params)
             rows = rows_from_ploomes_payload(payload)
             pages_done += 1
@@ -262,7 +295,14 @@ class AsyncPloomesClient:
         odata_filter: str | None = None,
         extra_params: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        return await self._fetch_all_pages("Deals", odata_filter=odata_filter, extra_params=extra_params)
+        merged: dict[str, Any] = dict(extra_params or {})
+        if "$expand" not in merged:
+            merged["$expand"] = "OtherProperties"
+        return await self._fetch_all_pages(
+            "Deals",
+            odata_filter=odata_filter,
+            extra_params=merged,
+        )
 
     async def get_contacts(
         self,
@@ -270,7 +310,22 @@ class AsyncPloomesClient:
         odata_filter: str | None = None,
         extra_params: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        return await self._fetch_all_pages("Contacts", odata_filter=odata_filter, extra_params=extra_params)
+        merged: dict[str, Any] = dict(extra_params or {})
+        if "$expand" not in merged:
+            merged["$expand"] = "Owner"
+        return await self._fetch_all_pages(
+            "Contacts",
+            odata_filter=odata_filter,
+            extra_params=merged,
+        )
+
+    async def get_fields(
+        self,
+        *,
+        odata_filter: str | None = None,
+        extra_params: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        return await self._fetch_all_pages("Fields", odata_filter=odata_filter, extra_params=extra_params)
 
     async def get_activities(
         self,

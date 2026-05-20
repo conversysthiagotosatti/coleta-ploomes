@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ploomes — Contatos → Conversys</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --border: #2d3a4f;
+      --text: #e7ecf3;
+      --muted: #8b9cb3;
+      --accent: #3d8bfd;
+      --ok: #3ecf8e;
+      --warn: #f5a623;
+      --err: #f56565;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      min-height: 100vh;
+    }
+    header {
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #151d2a 0%, var(--bg) 100%);
+    }
+    header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+    header p { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.875rem; }
+    main { padding: 1.25rem 1.5rem 3rem; max-width: 960px; margin: 0 auto; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+      margin-bottom: 1rem;
+    }
+    .card h2 {
+      margin: 0 0 0.75rem;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+    }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 0.55rem 1rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+    }
+    button:hover { opacity: 0.92; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    input[type="number"], input[type="password"], input[type="text"] {
+      padding: 0.5rem 0.65rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0d1218;
+      color: var(--text);
+      font-size: 0.9rem;
+      min-width: 120px;
+    }
+    .err { color: var(--err); }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.45rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 600;
+    }
+    .badge-running { background: rgba(61, 139, 253, 0.25); color: var(--accent); }
+    .badge-success { background: rgba(62, 207, 142, 0.2); color: var(--ok); }
+    .badge-failed { background: rgba(245, 101, 101, 0.2); color: var(--err); }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Contatos Ploomes → Conversys</h1>
+    <p>
+      Consome <span class="mono">{{ contacts_api_base }}/Contacts?$expand=Owner</span> e grava em
+      <span class="mono">ploomes_ploomescontact</span> e <span class="mono">ploomes_ploomesowner</span> no PostgreSQL do
+      <span class="mono">ambiente-conversys</span>.
+      <a href="/">Painel principal</a>
+    </p>
+  </header>
+  <main>
+    <div class="card">
+      <h2>Sincronização</h2>
+      <div class="toolbar">
+        <label class="mono" style="color:var(--muted);font-size:0.8rem;">cliente_id</label>
+        <input type="number" id="clienteId" min="1" step="1"
+          value="{% if default_cliente_id %}{{ default_cliente_id }}{% endif %}"
+          placeholder="ID no Conversys">
+        <label class="mono" style="color:var(--muted);font-size:0.8rem;">X-API-Key{% if sync_api_key_configured %} *{% endif %}</label>
+        <input type="password" id="apiKey" placeholder="Chave" autocomplete="off">
+        <button type="button" id="btnSync">Sincronizar contatos</button>
+      <p id="runStatus" class="hint mono"></p>
+      <p id="globalStatus" class="hint">Carregando estado…</p>
+    </div>
+
+    <div class="card">
+      <div class="toolbar" style="justify-content:space-between;">
+        <h2 style="margin:0;">Contatos (espelho local)</h2>
+        <span class="mono" id="lastFetch">—</span>
+      </div>
+      <p class="hint" id="summaryLine">—</p>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Id Ploomes</th>
+              <th>Nome</th>
+              <th>E-mail</th>
+              <th>Última atualização</th>
+              <th>Sincronizado em</th>
+            </tr>
+          </thead>
+          <tbody id="sampleBody">
+            <tr><td colspan="5" class="hint">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Owners (<span class="mono">ploomes_ploomesowner</span>)</h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Id Ploomes</th>
+              <th>Nome</th>
+              <th>E-mail</th>
+              <th>Último acesso</th>
+              <th>Sincronizado em</th>
+            </tr>
+          </thead>
+          <tbody id="ownersSampleBody">
+            <tr><td colspan="5" class="hint">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" id="activeCard" style="display:none;">
+      <h2>Execuções em andamento</h2>
+      <pre id="activeRuns" class="mono" style="margin:0;white-space:pre-wrap;"></pre>
+    </div>
+  </main>
+  <script>
+    var DASH_ORIGIN = "{{ dashboard_origin|escapejs }}";
+    if (!DASH_ORIGIN) DASH_ORIGIN = window.location.origin;
+    var pollTimer = null;
+    var currentRunId = null;
+
+    function apiUrl(path) {
+      if (!path.startsWith("/")) path = "/" + path;
+      return DASH_ORIGIN + path;
+    }
+    function escapeHtml(s) {
+      if (s == null) return '';
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+    function fmtLocal(iso) {
+      if (!iso) return '—';
+      try { return new Date(iso).toLocaleString('pt-BR'); } catch (_) { return iso; }
+    }
+    function apiHeaders() {
+      var h = { 'Content-Type': 'application/json' };
+      var key = document.getElementById('apiKey').value.trim();
+      if (key) h['X-API-Key'] = key;
+      return h;
+    }
+    function clienteQuery() {
+      var raw = document.getElementById('clienteId').value.trim();
+      return raw ? '?cliente_id=' + encodeURIComponent(raw) : '';
+    }
+
+    function renderPanel(data) {
+      var st = document.getElementById('globalStatus');
+      var summary = document.getElementById('summaryLine');
+      var tbody = document.getElementById('sampleBody');
+      var ownersBody = document.getElementById('ownersSampleBody');
+      if (!data.ok) {
+        st.innerHTML = '<span class="err">' + escapeHtml(data.error || 'Erro') + '</span>';
+        summary.textContent = '';
+        tbody.innerHTML = '<tr><td colspan="5" class="err">—</td></tr>';
+        if (ownersBody) ownersBody.innerHTML = '<tr><td colspan="5" class="err">—</td></tr>';
+        return;
+      }
+      st.innerHTML = '<span class="ok">PostgreSQL OK</span> · API <span class="mono">' +
+        escapeHtml(data.api_base || '') + '/' + escapeHtml(data.api_path || 'Contacts') + '</span>';
+      summary.textContent = 'Cliente ' + data.cliente_id + ': ' + (data.stored_count || 0) +
+        ' contato(s) · ' + (data.owners_stored_count || 0) + ' owner(s) · última sync contatos: ' +
+        fmtLocal(data.last_synced_at) +
+        (data.owners_last_synced_at ? ' · owners: ' + fmtLocal(data.owners_last_synced_at) : '') +
+        (data.snapshot_synced_at ? ' · snapshot API: ' + fmtLocal(data.snapshot_synced_at) : '');
+      var rows = data.sample || [];
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="hint">Nenhum contato gravado ainda. Use o botão acima.</td></tr>';
+      } else {
+        tbody.innerHTML = rows.map(function (r) {
+          return '<tr><td class="mono">' + escapeHtml(r.ploomes_id) + '</td><td>' +
+            escapeHtml(r.name) + '</td><td>' + escapeHtml(r.email) + '</td><td>' +
+            fmtLocal(r.last_update_date) + '</td><td>' + fmtLocal(r.synced_at) + '</td></tr>';
+        }).join('');
+      }
+      var orows = data.owners_sample || [];
+      if (ownersBody) {
+        if (!orows.length) {
+          ownersBody.innerHTML = '<tr><td colspan="5" class="hint">Nenhum owner gravado (contatos sem Owner expandido).</td></tr>';
+        } else {
+          ownersBody.innerHTML = orows.map(function (r) {
+            return '<tr><td class="mono">' + escapeHtml(r.ploomes_id) + '</td><td>' +
+              escapeHtml(r.name) + '</td><td>' + escapeHtml(r.email) + '</td><td>' +
+              fmtLocal(r.last_seen) + '</td><td>' + fmtLocal(r.synced_at) + '</td></tr>';
+          }).join('');
+        }
+      }
+      var active = data.active_runs || [];
+      var ac = document.getElementById('activeCard');
+      if (active.length) {
+        ac.style.display = 'block';
+        document.getElementById('activeRuns').textContent = JSON.stringify(active, null, 2);
+      } else {
+        ac.style.display = 'none';
+      }
+    }
+
+    async function loadSnapshot() {
+      try {
+        var res = await fetch(apiUrl('/api/contacts-conversys/snapshot/') + clienteQuery());
+        var data = await res.json();
+        renderPanel(data);
+        document.getElementById('lastFetch').textContent = new Date().toLocaleTimeString('pt-BR');
+      } catch (e) {
+        document.getElementById('globalStatus').innerHTML = '<span class="err">' + escapeHtml(String(e)) + '</span>';
+      }
+    }
+
+    function renderRun(run) {
+      var el = document.getElementById('runStatus');
+      if (!run) { el.textContent = ''; return; }
+      var badge = run.status === 'success' ? 'badge-success' : (run.status === 'failed' ? 'badge-failed' : 'badge-running');
+      var html = '<span class="badge ' + badge + '">' + escapeHtml(run.status) + '</span> ';
+      html += 'fase: ' + escapeHtml(run.phase || '') + ' · buscados: ' + (run.fetched || 0) +
+        ' · contatos gravados: ' + (run.saved || 0) + ' · owners gravados: ' + (run.owners_saved || 0);
+      if (run.error) html += ' · <span class="err">' + escapeHtml(run.error) + '</span>';
+      el.innerHTML = html;
+    }
+
+    async function pollRun(runId) {
+      try {
+        var res = await fetch(apiUrl('/api/contacts-conversys/status/?run_id=' + encodeURIComponent(runId)));
+        var data = await res.json();
+        var run = data.run || {};
+        renderRun(run);
+        if (run.status === 'running') {
+          pollTimer = setTimeout(function () { pollRun(runId); }, 1500);
+        } else {
+          document.getElementById('btnSync').disabled = false;
+          if (data.panel) renderPanel(data.panel);
+          else loadSnapshot();
+        }
+      } catch (e) {
+        document.getElementById('runStatus').textContent = String(e);
+        document.getElementById('btnSync').disabled = false;
+      }
+    }
+
+    document.getElementById('btnSync').addEventListener('click', async function () {
+      var btn = document.getElementById('btnSync');
+      var out = document.getElementById('runStatus');
+      var cid = document.getElementById('clienteId').value.trim();
+      if (!cid) {
+        out.innerHTML = '<span class="err">Informe cliente_id.</span>';
+        return;
+      }
+      btn.disabled = true;
+      out.textContent = 'Iniciando…';
+      if (pollTimer) clearTimeout(pollTimer);
+      try {
+        var body = { conversys_cliente_id: parseInt(cid, 10) };
+        var res = await fetch(apiUrl('/api/contacts-conversys/run/'), {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify(body),
+        });
+        var data = await res.json();
+        if (!res.ok || !data.ok) {
+          out.innerHTML = '<span class="err">' + escapeHtml(data.error || data.detail || res.status) + '</span>';
+          btn.disabled = false;
+          return;
+        }
+        currentRunId = data.run_id;
+        out.textContent = 'run_id: ' + data.run_id;
+        pollRun(data.run_id);
+        loadSnapshot();
+      } catch (e) {
+        out.textContent = String(e);
+        btn.disabled = false;
+      }
+    });
+
+    loadSnapshot();
+    setInterval(loadSnapshot, 30000);
+  </script>
+</body>
+</html>

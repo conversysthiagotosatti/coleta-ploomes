@@ -12,6 +12,7 @@ from psycopg.types.json import Json
 
 from core.config.env import ServiceEnv
 
+from apps.ploomes.conversys_postgres_deal_other_properties import _persist_other_properties_with_cursor
 from apps.ploomes.conversys_pg_row_utils import (
     _bool_from_row,
     _datetime_from_row,
@@ -211,6 +212,7 @@ def persist_deals_batch_sync_pg(env: ServiceEnv, cliente_id: int, rows: list[dic
     raw_in = len(rows)
     rows = dedupe_rows_by_ploomes_id(rows)
     saved = 0
+    other_props_saved = 0
     conninfo = _conninfo(env)
     with Connection.connect(conninfo) as conn:
         with conn.transaction():
@@ -221,12 +223,14 @@ def persist_deals_batch_sync_pg(env: ServiceEnv, cliente_id: int, rows: list[dic
                         continue
                     cur.execute(_UPSERT_SQL, rec)
                     saved += 1
+                other_props_saved = _persist_other_properties_with_cursor(cur, cliente_id, rows)
     log.info(
         "conversys_pg_deals_batch",
         extra={
             "extra_fields": {
                 "cliente_id": cliente_id,
                 "saved": saved,
+                "other_properties_saved": other_props_saved,
                 "input_rows": raw_in,
                 "deduped_rows": len(rows),
             }

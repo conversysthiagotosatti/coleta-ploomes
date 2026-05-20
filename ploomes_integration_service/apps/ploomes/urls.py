@@ -1,5 +1,15 @@
 from django.urls import path
 
+from apps.ploomes.contacts_conversys_views import (
+    ContactsConversysRunView,
+    ContactsConversysSnapshotView,
+    ContactsConversysStatusView,
+)
+from apps.ploomes.fields_conversys_views import (
+    FieldsConversysRunView,
+    FieldsConversysSnapshotView,
+    FieldsConversysStatusView,
+)
 from apps.ploomes.contrato_vencimento_views import ContratoVencimentoRunView, ContratoVencimentoSnapshotView
 from apps.ploomes.dashboard_views import SyncRunsJsonView
 from apps.ploomes.views import (
@@ -12,6 +22,24 @@ from apps.ploomes.views import (
 )
 
 urlpatterns = [
+    path(
+        "contacts-conversys/snapshot/",
+        ContactsConversysSnapshotView.as_view(),
+        name="contacts-conversys-snapshot",
+    ),
+    path("contacts-conversys/run/", ContactsConversysRunView.as_view(), name="contacts-conversys-run"),
+    path(
+        "fields-conversys/snapshot/",
+        FieldsConversysSnapshotView.as_view(),
+        name="fields-conversys-snapshot",
+    ),
+    path("fields-conversys/run/", FieldsConversysRunView.as_view(), name="fields-conversys-run"),
+    path("fields-conversys/status/", FieldsConversysStatusView.as_view(), name="fields-conversys-status"),
+    path(
+        "contacts-conversys/status/",
+        ContactsConversysStatusView.as_view(),
+        name="contacts-conversys-status",
+    ),
     path("contrato-vencimento/snapshot/", ContratoVencimentoSnapshotView.as_view(), name="contrato-vencimento-snapshot"),
     path("contrato-vencimento/run/", ContratoVencimentoRunView.as_view(), name="contrato-vencimento-run"),
     path("integration/runs/", SyncRunsJsonView.as_view(), name="integration-runs"),
